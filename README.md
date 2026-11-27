@@ -3,13 +3,16 @@
 Un ayudante para escritores que corrige ortografía, mejora la conexión entre ideas, da opiniones de editor y propone ideas para novelas y textos cortos, **respetando la voz y la esencia del autor**.
 
 Funciona con herramientas gratuitas:
-- **Google Gemini** (plan gratuito) para corregir, pulir, conectar ideas y dar sugerencias.
+- Una IA gratuita a elección para corregir, pulir, conectar ideas y dar sugerencias:
+  - **Google Gemini**: clave en https://aistudio.google.com/apikey
+  - **Groq**: clave en https://console.groq.com/keys
+  - **OpenRouter** (solo modelos `:free`): clave en https://openrouter.ai/keys
 - **LanguageTool** (API pública gratuita) para la ortografía, sin necesidad de clave.
 
 ## Cómo usarlo
 
 1. Abre `index.html` en tu navegador (Chrome, Edge o Firefox) o entra a la versión publicada en GitHub Pages.
-2. Pulsa **Configurar IA** y pega una clave gratuita de Gemini, que puedes sacar en https://aistudio.google.com/apikey.
+2. Pulsa **Configurar IA**, elige el proveedor y pega tu clave gratuita. Puedes guardar una clave por proveedor y cambiar cuando alguna llegue a su límite.
 3. Escribe o pega tu texto y elige una acción.
 
 ## Funciones
@@ -26,4 +29,4 @@ Nada cambia hasta que pulses **Aplicar**, puedes ver los cambios marcados y siem
 
 ## Privacidad
 
-La clave de Gemini y el borrador se guardan solo en tu navegador (localStorage). El texto se envía a Google Gemini o a LanguageTool únicamente cuando pulsas una acción.
+Las claves y el borrador se guardan solo en tu navegador (localStorage). El texto se envía al proveedor de IA elegido o a LanguageTool únicamente cuando pulsas una acción.

@@ -126,19 +126,22 @@ a{color:var(--pen)}
 <div id="pop"></div>
 
 <dialog id="dlg">
-  <h2>Conectar la IA gratuita (Google Gemini)</h2>
-  <ol>
-    <li>Entra en <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> con tu cuenta de Google.</li>
-    <li>Pulsa <b>Create API key</b> (crear clave). Es gratis y no pide tarjeta.</li>
-    <li>Copia la clave y pégala aquí:</li>
-  </ol>
-  <input id="clave" type="password" placeholder="AIza…" autocomplete="off">
+  <h2>Conectar una IA gratuita</h2>
+  <label class="muted" style="display:block;margin-bottom:10px">Proveedor
+    <select id="prov" style="width:100%">
+      <option value="gemini">Google Gemini (recomendado para español)</option>
+      <option value="groq">Groq (muy rápido)</option>
+      <option value="openrouter">OpenRouter (modelos gratuitos variados)</option>
+    </select>
+  </label>
+  <ol id="pasos"></ol>
+  <input id="clave" type="password" placeholder="Pega aquí tu clave" autocomplete="off">
   <div class="row"><button id="btnProbar" class="pri">Guardar y conectar</button><button id="btnCerrar">Cerrar</button></div>
   <label class="muted" style="display:block;margin-top:14px">Modelo
     <select id="modelo" style="width:100%"></select>
   </label>
   <p class="muted" id="msgClave"></p>
-  <p class="muted">La clave se guarda solo en este navegador. El corrector de ortografía funciona sin clave.</p>
+  <p class="muted">Cada proveedor guarda su propia clave, solo en este navegador. Puedes tener las tres y cambiar cuando una llegue a su límite. El corrector de ortografía funciona sin clave.</p>
 </dialog>
 
 <script>
@@ -174,24 +177,45 @@ function reemplazar(obj,nuevo){fijarTexto(ta.value.slice(0,obj.s)+nuevo+ta.value
 
 /* ---------- Gemini ---------- */
 const API='https://generativelanguage.googleapis.com/v1beta';
-let clave=LS.get('ae_clave',''),modelo=LS.get('ae_modelo','');
-function estado(){$('#estadoIA').textContent=clave?'IA conectada'+(modelo?' · '+modelo.replace('models/',''):''):'IA sin conectar'}
+const PROV={
+ gemini:{nombre:'Gemini',pasos:'<li>Entra en <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> con tu cuenta de Google.</li><li>Pulsa <b>Create API key</b>. Es gratis y no pide tarjeta.</li><li>Copia la clave (empieza con AIza) y pégala aquí:</li>',nota:'Los modelos "Flash" son los más generosos en el plan gratuito.'},
+ groq:{nombre:'Groq',base:'https://api.groq.com/openai/v1',pasos:'<li>Entra en <a href="https://console.groq.com/keys" target="_blank" rel="noopener">console.groq.com/keys</a> y crea una cuenta gratis.</li><li>Pulsa <b>Create API Key</b>.</li><li>Copia la clave (empieza con gsk_) y pégala aquí:</li>',nota:'Para español, prueba los modelos Llama 3.3 70B, Qwen o Kimi; los más grandes escriben mejor.',filtro:x=>!/whisper|guard|tts|prompt|embed|orpheus|playai/i.test(x.id),orden:x=>(/70b|qwen|kimi|gpt-oss-120/i.test(x.id)?0:1)},
+ openrouter:{nombre:'OpenRouter',base:'https://openrouter.ai/api/v1',pasos:'<li>Entra en <a href="https://openrouter.ai/keys" target="_blank" rel="noopener">openrouter.ai/keys</a> y crea una cuenta gratis.</li><li>Pulsa <b>Create Key</b>.</li><li>Copia la clave (empieza con sk-or-) y pégala aquí:</li>',nota:'Solo se muestran los modelos gratuitos (terminan en ":free"). Sus límites diarios son más bajos.',filtro:x=>/:free$/.test(x.id),orden:x=>(/deepseek|llama-3\.3|qwen|gemma|mistral/i.test(x.id)?0:1)}
+};
+let prov=LS.get('ae_prov','gemini');if(!PROV[prov])prov='gemini';
+let clave,modelo;
+function cargarProv(){clave=LS.get('ae_clave_'+prov,prov==='gemini'?LS.get('ae_clave',''):'');modelo=LS.get('ae_modelo_'+prov,prov==='gemini'?LS.get('ae_modelo',''):'')}
+cargarProv();
+function estado(){$('#estadoIA').textContent=clave?PROV[prov].nombre+(modelo?' · '+modelo.replace('models/',''):''):'IA sin conectar'}
 estado();
-$('#btnAjustes').onclick=()=>{$('#clave').value=clave;$('#dlg').showModal();if(clave)cargarModelos()};
+function pintarDlg(){$('#prov').value=prov;$('#pasos').innerHTML=PROV[prov].pasos;$('#clave').value=clave;$('#modelo').innerHTML=modelo?`<option>${esc(modelo)}</option>`:'';$('#msgClave').textContent=''}
+$('#prov').onchange=e=>{prov=e.target.value;LS.set('ae_prov',prov);cargarProv();pintarDlg();estado();if(clave)cargarModelos()};
+$('#btnAjustes').onclick=()=>{pintarDlg();$('#dlg').showModal();if(clave)cargarModelos()};
 $('#btnCerrar').onclick=()=>$('#dlg').close();
-$('#btnProbar').onclick=async()=>{clave=$('#clave').value.trim();LS.set('ae_clave',clave);await cargarModelos();estado()};
-$('#modelo').onchange=e=>{modelo=e.target.value;LS.set('ae_modelo',modelo);estado()};
+$('#btnProbar').onclick=async()=>{clave=$('#clave').value.trim();LS.set('ae_clave_'+prov,clave);await cargarModelos();estado()};
+$('#modelo').onchange=e=>{modelo=e.target.value;LS.set('ae_modelo_'+prov,modelo);estado()};
 async function cargarModelos(){
   const m=$('#msgClave');m.textContent='Comprobando la clave…';
-  try{const r=await fetch(API+'/models?pageSize=200',{headers:{'x-goog-api-key':clave}});const j=await r.json();
-    if(!r.ok)throw new Error(j.error?.message||r.status);
-    const lista=(j.models||[]).filter(x=>(x.supportedGenerationMethods||[]).includes('generateContent')&&/gemini/.test(x.name)&&!/embed|image|tts|audio|live|vision/.test(x.name));
-    const orden=x=>(/flash/.test(x.name)?0:1)+(/lite/.test(x.name)?0.5:0)+(/preview|exp/.test(x.name)?0.3:0);
-    lista.sort((a,b)=>orden(a)-orden(b)||b.name.localeCompare(a.name));
-    $('#modelo').innerHTML=lista.map(x=>`<option value="${esc(x.name)}">${esc(x.displayName||x.name)}</option>`).join('');
-    if(!lista.some(x=>x.name===modelo))modelo=lista[0]?.name||'models/gemini-2.5-flash';
-    $('#modelo').value=modelo;LS.set('ae_modelo',modelo);
-    m.textContent='¡Listo! Conectado. Los modelos "Flash" son los más generosos en el plan gratuito.';estado();
+  try{let lista;
+    if(prov==='gemini'){
+      const r=await fetch(API+'/models?pageSize=200',{headers:{'x-goog-api-key':clave}});const j=await r.json();
+      if(!r.ok)throw new Error(j.error?.message||r.status);
+      const ls=(j.models||[]).filter(x=>(x.supportedGenerationMethods||[]).includes('generateContent')&&/gemini/.test(x.name)&&!/embed|image|tts|audio|live|vision/.test(x.name));
+      const orden=x=>(/flash/.test(x.name)?0:1)+(/lite/.test(x.name)?0.5:0)+(/preview|exp/.test(x.name)?0.3:0);
+      ls.sort((a,b)=>orden(a)-orden(b)||b.name.localeCompare(a.name));
+      lista=ls.map(x=>({id:x.name,n:x.displayName||x.name}));
+    }else{
+      const P=PROV[prov];const r=await fetch(P.base+'/models',{headers:{Authorization:'Bearer '+clave}});const j=await r.json();
+      if(!r.ok)throw new Error(j.error?.message||r.status);
+      if(prov==='openrouter'){const k=await fetch(P.base+'/key',{headers:{Authorization:'Bearer '+clave}});if(!k.ok)throw new Error('la clave no es válida')}
+      const ls=(j.data||[]).filter(P.filtro);ls.sort((a,b)=>P.orden(a)-P.orden(b)||a.id.localeCompare(b.id));
+      lista=ls.map(x=>({id:x.id,n:x.name||x.id}));
+    }
+    if(!lista.length)throw new Error('no hay modelos disponibles');
+    $('#modelo').innerHTML=lista.map(x=>`<option value="${esc(x.id)}">${esc(x.n)}</option>`).join('');
+    if(!lista.some(x=>x.id===modelo))modelo=lista[0].id;
+    $('#modelo').value=modelo;LS.set('ae_modelo_'+prov,modelo);
+    m.textContent='¡Listo! Conectado. '+PROV[prov].nota;estado();
   }catch(e){m.textContent='No se pudo conectar: '+e.message}}
 
 const BASE=`Eres un editor literario hispanohablante, cálido y honesto, que ayuda a un escritor a mejorar sus textos.
@@ -199,15 +223,28 @@ Regla de oro: respeta SIEMPRE la esencia, la voz, el tono, las ideas y el estilo
 const NIVEL={minimo:'Haz el mínimo de cambios: solo errores claros y frases que no se entienden.',moderado:'Pule con cuidado: corrige errores y mejora frases torpes, pero que el autor reconozca cada párrafo como suyo.',amplio:'Puedes reescribir con más libertad para mejorar el ritmo y la claridad, manteniendo las ideas, la trama y la voz.'};
 async function ia(prompt,json){
   if(!clave){$('#dlg').showModal();throw new Error('Primero conecta la IA gratuita (botón "Configurar IA").')}
-  const body={systemInstruction:{parts:[{text:BASE}]},contents:[{role:'user',parts:[{text:prompt}]}],generationConfig:{temperature:json?0.4:0.9}};
-  if(json)body.generationConfig.responseMimeType='application/json';
-  const r=await fetch(`${API}/${modelo||'models/gemini-2.5-flash'}:generateContent`,{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':clave},body:JSON.stringify(body)});
-  const j=await r.json();
-  if(!r.ok){const msg=j.error?.message||'';if(r.status===429)throw new Error('Has llegado al límite gratuito por ahora. Espera un minuto o elige otro modelo en "Configurar IA".');throw new Error(msg||'Error '+r.status)}
-  const t=(j.candidates?.[0]?.content?.parts||[]).map(p=>p.text||'').join('');
-  if(!t)throw new Error('La IA no devolvió respuesta (puede haber bloqueado el contenido). Prueba con otro fragmento.');
+  const temp=json?0.4:0.9;let r,t;
+  if(json)prompt+='\n\nResponde únicamente con el objeto JSON válido, sin texto antes ni después.';
+  if(prov==='gemini'){
+    const body={systemInstruction:{parts:[{text:BASE}]},contents:[{role:'user',parts:[{text:prompt}]}],generationConfig:{temperature:temp}};
+    if(json)body.generationConfig.responseMimeType='application/json';
+    r=await fetch(`${API}/${modelo||'models/gemini-2.5-flash'}:generateContent`,{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':clave},body:JSON.stringify(body)});
+  }else{
+    const body={model:modelo,temperature:temp,messages:[{role:'system',content:BASE},{role:'user',content:prompt}]};
+    if(json&&prov==='groq')body.response_format={type:'json_object'};
+    const h={'Content-Type':'application/json',Authorization:'Bearer '+clave};
+    if(prov==='openrouter'){h['X-Title']='Ayudante de escritura'}
+    r=await fetch(PROV[prov].base+'/chat/completions',{method:'POST',headers:h,body:JSON.stringify(body)});
+  }
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok){const msg=j.error?.message||'';if(r.status===429)throw new Error('Has llegado al límite gratuito por ahora. Espera un minuto, elige otro modelo o cambia de proveedor en "Configurar IA".');if(r.status===413)throw new Error('El texto es muy largo para este modelo gratuito. Selecciona un fragmento más corto.');throw new Error(msg||'Error '+r.status)}
+  t=prov==='gemini'?(j.candidates?.[0]?.content?.parts||[]).map(p=>p.text||'').join(''):(j.choices?.[0]?.message?.content||'');
+  t=t.replace(/<think>[\s\S]*?<\/think>/g,'').trim();
+  if(!t)throw new Error('La IA no devolvió respuesta (puede haber bloqueado el contenido). Prueba con otro fragmento o modelo.');
   if(!json)return t;
-  try{return JSON.parse(t.replace(/^```json|```$/g,''))}catch{throw new Error('Respuesta inesperada de la IA, vuelve a intentarlo.')}
+  try{return JSON.parse(t.replace(/^```(json)?|```$/g,''))}catch{
+    const a=t.indexOf('{'),b=t.lastIndexOf('}');
+    try{return JSON.parse(t.slice(a,b+1))}catch{throw new Error('Respuesta inesperada de la IA, vuelve a intentarlo o prueba otro modelo.')}}
 }
 
 /* ---------- acciones ---------- */
