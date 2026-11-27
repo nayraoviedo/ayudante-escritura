@@ -61,6 +61,8 @@ textarea,#vista{flex:1;width:100%;border:0;resize:none;padding:24px clamp(16px,4
 #pop button{min-height:34px;margin:4px 4px 0 0}
 dialog{border:1px solid var(--line);border-radius:14px;background:var(--paper);color:var(--ink);max-width:520px;width:calc(100% - 32px);padding:22px}
 dialog::backdrop{background:#0006}
+#listaDocs{list-style:none;padding:0;margin:0}#listaDocs>li{border-top:1px solid var(--line);padding:12px 0}
+.vlist{padding-left:18px;font-size:14px}.vlist li{margin:6px 0}.vlist button{min-height:32px;padding:0 10px;font-size:13.5px}
 dialog ol{padding-left:20px}dialog li{margin:6px 0}
 dialog input{width:100%}
 a{color:var(--pen)}
@@ -76,6 +78,7 @@ a{color:var(--pen)}
   <h1>Ayudante de escritura</h1>
   <div class="row" style="margin:0">
     <span id="estadoIA" class="muted"></span>
+    <button id="btnDocs" class="pri">Mis textos</button>
     <button id="btnAjustes">Configurar IA</button>
   </div>
 </header>
@@ -85,6 +88,7 @@ a{color:var(--pen)}
     <div class="bar">
       <input id="titulo" type="text" placeholder="Título de tu escrito" aria-label="Título">
       <label class="muted"><input type="file" id="archivo" accept=".txt,.md" hidden><span role="button" tabindex="0" id="btnAbrir" style="cursor:pointer;text-decoration:underline">Abrir .txt</span></label>
+      <button id="btnVersion" title="Guarda una copia de este momento en el historial">Guardar versión</button>
       <button id="btnDeshacer" title="Deshacer el último cambio aplicado">Deshacer</button>
       <button id="btnGuardar">Descargar .txt</button>
     </div>
@@ -125,6 +129,14 @@ a{color:var(--pen)}
 
 <div id="pop"></div>
 
+<dialog id="dlgDocs" style="max-width:640px">
+  <h2>Mis textos</h2>
+  <p class="muted">Todos tus escritos se guardan solos en este navegador. Cada uno tiene su historial de versiones.</p>
+  <div class="row"><button id="nuevoDoc" class="pri">Nuevo texto</button><button id="exportar">Descargar copia de seguridad</button><button id="importar">Importar copia</button><input type="file" id="archImport" accept=".json" hidden><button id="cerrarDocs">Cerrar</button></div>
+  <p class="muted" id="msgDocs">Usa la copia de seguridad para no perder nada y para pasar tus textos a otra computadora o celular.</p>
+  <ul id="listaDocs"></ul>
+</dialog>
+
 <dialog id="dlg">
   <h2>Conectar una IA gratuita</h2>
   <label class="muted" style="display:block;margin-bottom:10px">Proveedor
@@ -152,28 +164,82 @@ const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'
 const LS={get(k,d){try{return localStorage.getItem(k)??d}catch{return d}},set(k,v){try{localStorage.setItem(k,v)}catch{}}};
 let historial=[],ultimo=null;
 
-/* ---------- borrador ---------- */
-ta.value=LS.get('ae_texto','');$('#titulo').value=LS.get('ae_titulo','');
-const contar=()=>{const n=(ta.value.match(/\S+/g)||[]).length;$('#cuenta').textContent=n.toLocaleString('es')+' palabras'};
-let tGuard;
-ta.addEventListener('input',()=>{contar();clearTimeout(tGuard);tGuard=setTimeout(()=>{LS.set('ae_texto',ta.value);$('#guardado').textContent='Borrador guardado'},600)});
-$('#titulo').addEventListener('input',e=>LS.set('ae_titulo',e.target.value));
-contar();
-$('#tipo').value=LS.get('ae_tipo','novela');$('#tipo').onchange=e=>LS.set('ae_tipo',e.target.value);
+/* ---------- mis textos e historial de versiones ---------- */
+const palabras=t=>(t.match(/\S+/g)||[]).length;
+const fecha=ms=>new Date(ms).toLocaleString('es',{day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'});
+const nuevoId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+let docs;try{docs=JSON.parse(LS.get('ae_docs','[]'))}catch{docs=[]}
+if(!Array.isArray(docs))docs=[];
+if(!docs.length){const viejo=LS.get('ae_texto','');docs=[{id:nuevoId(),titulo:LS.get('ae_titulo',''),texto:viejo,tipo:LS.get('ae_tipo','novela'),mod:Date.now(),versiones:[]}]}
+let actual=docs.find(d=>d.id===LS.get('ae_actual',''))||docs[0];
+function guardarDocs(){
+  try{localStorage.setItem('ae_docs',JSON.stringify(docs));localStorage.setItem('ae_actual',actual.id);$('#guardado').textContent='Guardado en Mis textos';return true}
+  catch{ // sin espacio: recortar versiones antiguas y reintentar
+    for(const d of docs)if(d.versiones.length>5)d.versiones=d.versiones.slice(-5);
+    try{localStorage.setItem('ae_docs',JSON.stringify(docs));$('#guardado').textContent='Guardado (se borraron versiones antiguas por falta de espacio)';return true}
+    catch{$('#guardado').textContent='⚠ No hay espacio para guardar: descarga una copia de seguridad en Mis textos';return false}}}
+function guardarVersion(etiqueta,texto=actual.texto){
+  if(!texto.trim())return;const u=actual.versiones.at(-1);if(u&&u.texto===texto)return;
+  actual.versiones.push({f:Date.now(),etiqueta,texto});if(actual.versiones.length>40)actual.versiones.shift();guardarDocs()}
+function abrirDoc(d){
+  if(actual&&actual!==d){actual.texto=ta.value;actual.titulo=$('#titulo').value}
+  actual=d;historial=[];ta.value=d.texto;$('#titulo').value=d.titulo;$('#tipo').value=d.tipo||'novela';contar();salirVista();guardarDocs();
+  aviso('Abriste "'+(d.titulo||'Sin título')+'".')}
+const contar=()=>{$('#cuenta').textContent=palabras(ta.value).toLocaleString('es')+' palabras'};
+let tGuard,tVer=Date.now();
+ta.addEventListener('input',()=>{contar();clearTimeout(tGuard);tGuard=setTimeout(()=>{
+  actual.texto=ta.value;actual.mod=Date.now();
+  if(Date.now()-tVer>10*60e3){guardarVersion('Guardado automático');tVer=Date.now()}else guardarDocs()},600)});
+$('#titulo').addEventListener('input',e=>{actual.titulo=e.target.value;actual.mod=Date.now();guardarDocs()});
+ta.value=actual.texto;$('#titulo').value=actual.titulo;contar();
+$('#tipo').value=actual.tipo||'novela';$('#tipo').onchange=e=>{actual.tipo=e.target.value;guardarDocs()};
 $('#nivel').value=LS.get('ae_nivel','moderado');$('#nivel').onchange=e=>LS.set('ae_nivel',e.target.value);
 
+$('#btnVersion').onclick=()=>{actual.texto=ta.value;const n=actual.versiones.length;guardarVersion('Guardado a mano');
+  aviso(actual.versiones.length>n?'Versión guardada. Puedes verla en Mis textos → Versiones.':'Esta versión ya estaba guardada.')};
 $('#btnAbrir').onclick=()=>$('#archivo').click();
 $('#btnAbrir').onkeydown=e=>{if(e.key==='Enter')$('#archivo').click()};
-$('#archivo').onchange=async e=>{const f=e.target.files[0];if(!f)return;fijarTexto(await f.text());if(!$('#titulo').value)$('#titulo').value=f.name.replace(/\.\w+$/,'')};
-$('#btnGuardar').onclick=()=>{const b=new Blob([ta.value],{type:'text/plain;charset=utf-8'});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=($('#titulo').value||'mi-texto')+'.txt';a.click()};
-function fijarTexto(t){historial.push(ta.value);if(historial.length>30)historial.shift();ta.value=t;ta.dispatchEvent(new Event('input'));salirVista()}
-$('#btnDeshacer').onclick=()=>{if(!historial.length){aviso('No hay cambios para deshacer.');return}ta.value=historial.pop();ta.dispatchEvent(new Event('input'));salirVista()};
+$('#archivo').onchange=async e=>{const f=e.target.files[0];if(!f)return;const d={id:nuevoId(),titulo:f.name.replace(/\.\w+$/,''),texto:await f.text(),tipo:$('#tipo').value,mod:Date.now(),versiones:[]};docs.unshift(d);abrirDoc(d);e.target.value=''};
+const bajar=(nombre,txt,tipo)=>{const b=new Blob([txt],{type:tipo});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=nombre;a.click()};
+$('#btnGuardar').onclick=()=>bajar(($('#titulo').value||'mi-texto')+'.txt',ta.value,'text/plain;charset=utf-8');
+function fijarTexto(t,etiqueta){historial.push(ta.value);if(historial.length>30)historial.shift();
+  if(etiqueta){actual.texto=ta.value;guardarVersion('Antes de: '+etiqueta)}
+  ta.value=t;ta.dispatchEvent(new Event('input'));salirVista()}
+$('#btnDeshacer').onclick=()=>{if(!historial.length){aviso('No hay cambios para deshacer. Para versiones anteriores, mira Mis textos → Versiones.');return}ta.value=historial.pop();ta.dispatchEvent(new Event('input'));salirVista()};
+
+/* panel Mis textos */
+const dd=$('#dlgDocs');
+function pintarDocs(){actual.texto=ta.value;
+  docs.sort((a,b)=>(b.id===actual.id)-(a.id===actual.id)||b.mod-a.mod);
+  $('#listaDocs').innerHTML=docs.map(d=>`<li data-id="${esc(d.id)}">
+    <div class="dt"><b>${esc(d.titulo||'Sin título')}</b>${d.id===actual.id?' <span class="muted">· abierto</span>':''}
+    <div class="muted">${esc(d.tipo||'')} · ${palabras(d.texto).toLocaleString('es')} palabras · ${fecha(d.mod)}</div></div>
+    <div class="row" style="margin:6px 0 0">${d.id!==actual.id?'<button data-a="abrir">Abrir</button>':''}<button data-a="ver">Versiones (${d.versiones.length})</button><button data-a="borrar">Eliminar</button></div>
+    <div class="vers"></div></li>`).join('')}
+$('#btnDocs').onclick=()=>{pintarDocs();dd.showModal()};
+$('#cerrarDocs').onclick=()=>dd.close();
+$('#nuevoDoc').onclick=()=>{const d={id:nuevoId(),titulo:'',texto:'',tipo:$('#tipo').value,mod:Date.now(),versiones:[]};docs.unshift(d);abrirDoc(d);dd.close();$('#titulo').focus()};
+$('#listaDocs').onclick=e=>{const b=e.target.closest('button');if(!b)return;const li=b.closest('li[data-id]');const d=docs.find(x=>x.id===li.dataset.id);if(!d)return;
+  const a=b.dataset.a;
+  if(a==='abrir'){abrirDoc(d);dd.close()}
+  else if(a==='borrar'){if(b.dataset.ok){docs=docs.filter(x=>x!==d);if(!docs.length)docs=[{id:nuevoId(),titulo:'',texto:'',tipo:'novela',mod:Date.now(),versiones:[]}];if(d===actual)abrirDoc(docs[0]);else guardarDocs();pintarDocs()}else{b.dataset.ok=1;b.textContent='¿Seguro? Pulsa otra vez';b.style.borderColor='#c33'}}
+  else if(a==='ver'){const v=li.querySelector('.vers');if(v.innerHTML){v.innerHTML='';return}
+    v.innerHTML=d.versiones.length?'<ol class="vlist">'+d.versiones.map((x,i)=>({x,i})).reverse().map(({x,i})=>`<li><span>${fecha(x.f)} · ${esc(x.etiqueta)} · ${palabras(x.texto).toLocaleString('es')} pal.</span> <button data-a="comparar" data-i="${i}">Comparar</button> <button data-a="restaurar" data-i="${i}">Restaurar</button></li>`).join('')+'</ol>':'<p class="muted">Aún no hay versiones. Se guardan solas antes de aplicar cambios de la IA, cada 10 minutos de escritura y cuando pulsas "Guardar versión".</p>'}
+  else if(a==='restaurar'){const x=d.versiones[+b.dataset.i];if(d!==actual)abrirDoc(d);fijarTexto(x.texto,'restaurar versión del '+fecha(x.f));dd.close();aviso('Versión restaurada. Lo que tenías antes quedó guardado como otra versión.')}
+  else if(a==='comparar'){const x=d.versiones[+b.dataset.i];if(d!==actual)abrirDoc(d);dd.close();verDiff(x.texto,ta.value);$('#modoVista').insertAdjacentHTML('afterbegin','<b>Versión del '+esc(fecha(x.f))+' → texto actual.</b> ')}};
+$('#exportar').onclick=()=>{actual.texto=ta.value;bajar('mis-textos-'+new Date().toISOString().slice(0,10)+'.json',JSON.stringify({app:'ayudante-escritura',docs},null,1),'application/json')};
+$('#importar').onclick=()=>$('#archImport').click();
+$('#archImport').onchange=async e=>{const f=e.target.files[0];if(!f)return;
+  try{const j=JSON.parse(await f.text());const lst=(j.docs||[]).filter(d=>d&&typeof d.texto==='string');let n=0;
+    for(const d of lst){if(docs.some(x=>x.id===d.id))continue;docs.push({id:String(d.id||nuevoId()),titulo:String(d.titulo||''),texto:d.texto,tipo:String(d.tipo||'novela'),mod:+d.mod||Date.now(),versiones:Array.isArray(d.versiones)?d.versiones.filter(v=>typeof v.texto==='string'):[]});n++}
+    guardarDocs();pintarDocs();$('#msgDocs').textContent=n+' textos importados.'}
+  catch{$('#msgDocs').textContent='Ese archivo no es una copia de seguridad válida.'}e.target.value=''};
 
 /* ---------- fragmento seleccionado ---------- */
 function objetivo(){const s=ta.selectionStart,e=ta.selectionEnd;
   if(e-s>20)return{t:ta.value.slice(s,e),s,e,parcial:true};
   return{t:ta.value,s:0,e:ta.value.length,parcial:false}}
-function reemplazar(obj,nuevo){fijarTexto(ta.value.slice(0,obj.s)+nuevo+ta.value.slice(obj.e))}
+function reemplazar(obj,nuevo,etiqueta){fijarTexto(ta.value.slice(0,obj.s)+nuevo+ta.value.slice(obj.e),etiqueta)}
 
 /* ---------- Gemini ---------- */
 const API='https://generativelanguage.googleapis.com/v1beta';
@@ -267,6 +333,7 @@ async function correr(acc,btn,custom){
   const cfg=custom||ACC[acc](o);
   ocupado(btn,true);
   try{const r=await ia(cfg.p,cfg.json);
+    o.accion=({corregir:'Corregir y pulir',conectar:'Conectar ideas'})[acc];
     if(cfg.json)mostrarRevision(o,r);else mostrarTexto(r,o);
   }catch(e){aviso(e.message)}finally{ocupado(btn,false)}}
 
@@ -278,14 +345,14 @@ function md(t){return esc(t).replace(/^#{2,3}\s*(.+)$/gm,'<h3>$1</h3>').replace(
 function mostrarTexto(t,o){ultimo={t};
   res.innerHTML=`<div class="txt">${md(t)}</div><div class="row"><button id="rCopiar">Copiar</button><button id="rInsertar">Añadir al final de mi texto</button></div>`;
   $('#rCopiar').onclick=()=>copiar(t);
-  $('#rInsertar').onclick=()=>fijarTexto(ta.value.replace(/\s*$/,'')+'\n\n— Notas del ayudante —\n'+t)}
+  $('#rInsertar').onclick=()=>fijarTexto(ta.value.replace(/\s*$/,'')+'\n\n— Notas del ayudante —\n'+t,'añadir notas del ayudante')}
 
 function mostrarRevision(o,r){const nuevo=String(r.texto||'');const cambios=Array.isArray(r.cambios)?r.cambios:[];
   res.innerHTML=`<h2>Propuesta${o.parcial?' (fragmento seleccionado)':''}</h2>
   <div class="row" style="margin:0 0 10px"><button class="pri" id="rAplicar">Aplicar a mi texto</button><button id="rDiff">Ver cambios en la hoja</button><button id="rCopiar">Copiar</button></div>
   <p class="muted">${cambios.length} cambios explicados:</p>
   ${cambios.map(c=>`<div class="cambio"><del>${esc(c.antes||'')}</del> → <ins>${esc(c.despues||'')}</ins><div class="muted">${esc(c.motivo||'')}</div></div>`).join('')||'<p class="muted">Sin cambios importantes.</p>'}`;
-  $('#rAplicar').onclick=()=>{reemplazar(o,nuevo);aviso('Cambios aplicados. Pulsa "Deshacer" si quieres volver atrás.')};
+  $('#rAplicar').onclick=()=>{reemplazar(o,nuevo,o.accion||'cambios de la IA');aviso('Cambios aplicados. Pulsa "Deshacer" si quieres volver atrás.')};
   $('#rCopiar').onclick=()=>copiar(nuevo);
   $('#rDiff').onclick=()=>verDiff(o.t,nuevo)}
 
@@ -321,7 +388,7 @@ async function ortografia(o,btn){
     res.innerHTML=`<h2>Ortografía y gramática</h2><p class="muted">Toca cada palabra subrayada en la hoja para ver la sugerencia.</p><div class="row"><button class="pri" id="rTodo">Aceptar la primera sugerencia de todas</button></div>`+
       ms.slice(0,40).map(m=>`<div class="cambio"><del>${esc(o.t.substr(m.offset,m.length))}</del> → <ins>${esc(m.replacements?.[0]?.value??'—')}</ins><div class="muted">${esc(m.message)}</div></div>`).join('');
     const aplicar=sel=>{let t=o.t;[...ms.keys()].filter(sel).sort((a,b)=>ms[b].offset-ms[a].offset).forEach(k=>{const m=ms[k],v=m.elegido??m.replacements?.[0]?.value;if(v!=null)t=t.slice(0,m.offset)+v+t.slice(m.offset+m.length)});return t};
-    $('#rTodo').onclick=()=>{reemplazar(o,aplicar(()=>true));aviso('Correcciones aplicadas. Puedes deshacer si algo no te gusta.')};
+    $('#rTodo').onclick=()=>{reemplazar(o,aplicar(()=>true),'corrección ortográfica');aviso('Correcciones aplicadas. Puedes deshacer si algo no te gusta.')};
     vista.onclick=e=>{const s=e.target.closest('.err');if(!s)return;const k=+s.dataset.k,m=ms[k];const rect=s.getBoundingClientRect();
       pop.innerHTML=`<div>${esc(m.message)}</div>`+(m.replacements||[]).slice(0,5).map((x,i)=>`<button data-i="${i}">${esc(x.value)}</button>`).join('')+`<button data-i="-1">Ignorar</button>`;
       pop.style.display='block';pop.style.left=Math.min(rect.left,innerWidth-330)+'px';pop.style.top=(rect.bottom+6)+'px';
@@ -329,8 +396,8 @@ async function ortografia(o,btn){
         pop.style.display='none';
         if(i<0){s.className='';return}
         const v=m.replacements[i].value,nuevo=o.t.slice(0,m.offset)+v+o.t.slice(m.offset+m.length);
-        historial.push(ta.value);ta.value=ta.value.slice(0,o.s)+nuevo+ta.value.slice(o.e);
-        LS.set('ae_texto',ta.value);contar();
+        historial.push(ta.value);actual.texto=ta.value;guardarVersion('Antes de: corrección ortográfica');ta.value=ta.value.slice(0,o.s)+nuevo+ta.value.slice(o.e);
+        actual.texto=ta.value;actual.mod=Date.now();guardarDocs();contar();
         ortografia({t:nuevo,s:o.s,e:o.s+nuevo.length,parcial:o.parcial},null)}};
   }catch(e){aviso(e.message)}finally{ocupado(btn,false)}}
 document.addEventListener('click',e=>{if(!e.target.closest('#pop,.err'))pop.style.display='none'});

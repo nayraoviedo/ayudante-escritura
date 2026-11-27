@@ -25,6 +25,11 @@ Funciona con herramientas gratuitas:
 - **¿Cómo sigue?**: tres caminos posibles para continuar.
 - **Preguntar**: cualquier pregunta sobre tu texto.
 
+### Mis textos e historial
+- Guarda todos tus escritos en el navegador; ábrelos, crea nuevos o elimínalos desde **Mis textos**.
+- Cada texto tiene **versiones**: se guardan solas antes de aplicar cambios de la IA, cada 10 minutos de escritura y cuando pulsas **Guardar versión**. Puedes compararlas con el texto actual o restaurarlas.
+- **Copia de seguridad**: descarga todos tus textos en un archivo `.json` e impórtalos en otro dispositivo.
+
 Nada cambia hasta que pulses **Aplicar**, puedes ver los cambios marcados y siempre puedes **Deshacer**. Si seleccionas un fragmento, el ayudante trabaja solo sobre él.
 
 ## Privacidad
